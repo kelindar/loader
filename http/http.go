@@ -5,40 +5,47 @@ package http
 
 import (
 	"context"
+	"io"
 	stdhttp "net/http"
 	"time"
-
-	"github.com/imroc/req"
 )
 
 const timeFormat = stdhttp.TimeFormat
 
 // Client represents the client implementation.
 type Client struct {
+	http *stdhttp.Client
 }
 
 // New creates a new client for HTTP downloads.
 func New() *Client {
-	return &Client{}
+	return &Client{
+		http: &stdhttp.Client{},
+	}
 }
 
 // DownloadIf downloads a file only if the updatedSince time is older than the resource
 // timestamp itself.
 func (c *Client) DownloadIf(ctx context.Context, uri string, updatedSince time.Time) ([]byte, error) {
-	resp, err := req.Head(uri, req.Header{
-		"If-Modified-Since": updatedSince.Format(timeFormat),
-	})
+	req, err := stdhttp.NewRequestWithContext(ctx, stdhttp.MethodHead, uri, nil)
 	if err != nil {
 		return nil, err
 	}
 
+	req.Header.Set("If-Modified-Since", updatedSince.UTC().Format(timeFormat))
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+
 	// If we got a 304 status code, it's not modified
-	if resp.Response().StatusCode == 304 {
+	if resp.StatusCode == stdhttp.StatusNotModified {
 		return nil, nil
 	}
 
 	// Check for the 'Last-Modified' header
-	if lastMod := resp.Response().Header.Get("Last-Modified"); lastMod != "" {
+	if lastMod := resp.Header.Get("Last-Modified"); lastMod != "" {
 		if updatedAt, err := time.Parse(timeFormat, lastMod); err == nil {
 			if !isModified(updatedAt, updatedSince) {
 				return nil, nil
@@ -46,17 +53,28 @@ func (c *Client) DownloadIf(ctx context.Context, uri string, updatedSince time.T
 		}
 	}
 
-	return c.Download(uri)
+	return c.download(ctx, uri)
 }
 
 // Download simply downloads a file using an HTTP GET request.
 func (c *Client) Download(uri string) ([]byte, error) {
-	resp, err := req.Get(uri)
+	return c.download(context.Background(), uri)
+}
+
+// download performs an HTTP GET request and returns the response body.
+func (c *Client) download(ctx context.Context, uri string) ([]byte, error) {
+	req, err := stdhttp.NewRequestWithContext(ctx, stdhttp.MethodGet, uri, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	return resp.ToBytes()
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	return io.ReadAll(resp.Body)
 }
 
 func isModified(updatedAt, updatedSince time.Time) bool {
