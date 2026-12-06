@@ -12,7 +12,7 @@ import (
 
 const timeFormat = stdhttp.TimeFormat
 
-// Client represents the client implementation.
+// Client downloads files over HTTP. The zero value is ready to use.
 type Client struct {
 	http *stdhttp.Client
 }
@@ -33,7 +33,7 @@ func (c *Client) DownloadIf(ctx context.Context, uri string, updatedSince time.T
 	}
 
 	req.Header.Set("If-Modified-Since", updatedSince.UTC().Format(timeFormat))
-	resp, err := c.http.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -68,13 +68,20 @@ func (c *Client) download(ctx context.Context, uri string) ([]byte, error) {
 		return nil, err
 	}
 
-	resp, err := c.http.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	return io.ReadAll(resp.Body)
+}
+
+func (c *Client) httpClient() *stdhttp.Client {
+	if c.http == nil {
+		return stdhttp.DefaultClient
+	}
+	return c.http
 }
 
 func isModified(updatedAt, updatedSince time.Time) bool {
