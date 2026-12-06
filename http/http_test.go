@@ -4,7 +4,6 @@
 package http
 
 import (
-	"context"
 	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
